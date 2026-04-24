@@ -61,7 +61,15 @@ func (s *fakeOpStatus) String() string {
 }
 
 func initMgr() (MetricsManager, *http.Server) {
-	mgr := NewMetricsManager()
+	return initMgrWithInFlightInterval(inFlightCheckInterval)
+}
+
+func initMgrWithInFlightInterval(interval time.Duration) (MetricsManager, *http.Server) {
+	mgr := &operationMetricsManager{
+		cache:                 make(map[OperationKey]OperationValue),
+		inFlightCheckInterval: interval,
+	}
+	mgr.init()
 	mux := http.NewServeMux()
 	err := mgr.PrepareMetricsPath(mux, httpPattern, nil)
 	if err != nil {
@@ -489,9 +497,7 @@ snapshot_controller_operation_total_seconds_count{driver_name="driver5",operatio
 }
 
 func TestInFlightMetric(t *testing.T) {
-	inFlightCheckInterval = time.Millisecond * 50
-
-	mgr, srv := initMgr()
+	mgr, srv := initMgrWithInFlightInterval(time.Millisecond * 50)
 	defer shutdown(srv)
 	srvAddr := "http://" + srv.Addr + httpPattern
 

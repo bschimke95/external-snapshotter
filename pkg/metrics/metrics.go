@@ -175,12 +175,17 @@ type operationMetricsManager struct {
 
 	// opInFlight is a Gauge metric for the number of operations in flight
 	opInFlight *k8smetrics.Gauge
+
+	// inFlightCheckInterval is the interval at which the in-flight metric
+	// is recalculated from the cache as a leak-detection mechanism.
+	inFlightCheckInterval time.Duration
 }
 
 // NewMetricsManager creates a new MetricsManager instance
 func NewMetricsManager() MetricsManager {
 	mgr := &operationMetricsManager{
-		cache: make(map[OperationKey]OperationValue),
+		cache:                 make(map[OperationKey]OperationValue),
+		inFlightCheckInterval: inFlightCheckInterval,
 	}
 	mgr.init()
 	return mgr
@@ -297,18 +302,18 @@ func (opMgr *operationMetricsManager) init() {
 }
 
 func (opMgr *operationMetricsManager) scheduleOpsInFlightMetric(ctx context.Context) {
+	ticker := time.NewTicker(opMgr.inFlightCheckInterval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		default:
-			for range time.NewTicker(inFlightCheckInterval).C {
-				func() {
-					opMgr.mu.Lock()
-					defer opMgr.mu.Unlock()
-					opMgr.opInFlight.Set(float64(len(opMgr.cache)))
-				}()
-			}
+		case <-ticker.C:
+			func() {
+				opMgr.mu.Lock()
+				defer opMgr.mu.Unlock()
+				opMgr.opInFlight.Set(float64(len(opMgr.cache)))
+			}()
 		}
 	}
 }
